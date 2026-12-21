@@ -24,6 +24,7 @@ router = org_scoped_crud_router(
     write_roles=SITE_EDITORS,
     delete_roles=DELETERS,
     shared_field="is_shared",
+    owned_flag="is_own",
 )
 
 
