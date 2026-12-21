@@ -247,13 +247,20 @@ ids = {s["id"] for s in c.get("/api/sites/", headers=A).json()}
 check("other orgs see a shared site, not private ones", "SITE-SH" in ids and "SITE-B" not in ids, sorted(ids))
 r = c.get("/api/sites/SITE-SH", headers=A)
 check("shared site readable by another org", r.status_code == 200 and r.json()["isShared"] is True, r.status_code)
+check("a shared site is not the reader's own", r.json()["isOwn"] is False)
+check("the owner sees it as its own", c.get("/api/sites/SITE-SH", headers=B).json()["isOwn"] is True)
+listed = {x["id"]: x["isOwn"] for x in c.get("/api/sites/", headers=A).json()}
+check("the list marks own and shared sites", listed.get("SITE-SH") is False and "SITE-B" not in listed, listed)
 r = c.get("/api/sites/SITE-SH/terrain", headers=A)
 check("shared site's 3D block terrain readable by another org", r.status_code == 200 and r.json()["rows"] == 2, r.status_code)
 check("private site terrain still hidden", c.get("/api/sites/SITE-B/terrain", headers=A).status_code == 404)
 check("other org can't edit a shared site", c.patch("/api/sites/SITE-SH", json={"name": "x"}, headers=A).status_code == 404)
 check("other org can't delete a shared site", c.delete("/api/sites/SITE-SH", headers=A).status_code == 404)
-check("other org can't attach a scan to a shared site",
-      c.post("/api/scans/", json={"site_id": "SITE-SH"}, headers=A).status_code == 404)
+r = c.post("/api/scans/", json={"site_id": "SITE-SH"}, headers=A)
+check("other org can't attach a scan to a shared site, and is told why",
+      r.status_code == 403 and "shared demo site" in r.json()["detail"], r.status_code)
+check("a private site of another org still answers 404",
+      c.post("/api/scans/", json={"site_id": "SITE-B"}, headers=A).status_code == 404)
 r = c.patch("/api/sites/SITE-SH", json={"name": "Shared demo site"}, headers=B)
 check("owner can still edit its shared site", r.status_code == 200, r.status_code)
 

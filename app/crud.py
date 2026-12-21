@@ -38,6 +38,7 @@ def org_scoped_crud_router(
     parents: Optional[dict[str, tuple[Type[Any], str]]] = None,
     check: Optional[Callable[[dict, User], Awaitable[None] | None]] = None,
     shared_field: Optional[str] = None,
+    owned_flag: Optional[str] = None,
 ) -> APIRouter:
     """Builds list/create/retrieve[/update][/delete] endpoints for `model`,
     scoped to the caller's organisation.
@@ -55,8 +56,17 @@ def org_scoped_crud_router(
     data (e.g. who may set a status); raise HTTPException to refuse.
     shared_field: a boolean column; rows with it set are readable (list,
     retrieve) by every organisation. Writes stay owner-only.
+    owned_flag: an attribute set on every returned row, True when the caller
+    may write it (their organisation owns it, or they are system_admin), so
+    the UI can tell its own rows from shared ones it can only read.
     """
     router = APIRouter(prefix=prefix, tags=tags)
+
+    def _mark(obj, user: User):
+        if owned_flag is not None:
+            setattr(obj, owned_flag, user.role == "system_admin"
+                    or getattr(obj, org_field) == user.organisation_id)
+        return obj
 
     def _scope(query, user: User):
         if user.role == "system_admin":
@@ -72,14 +82,14 @@ def org_scoped_crud_router(
     @router.get("/", response_model=list[out_schema])
     async def list_items(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
         result = await db.execute(_read_scope(select(model), user))
-        return result.scalars().all()
+        return [_mark(obj, user) for obj in result.scalars().all()]
 
     @router.get("/{item_id}", response_model=out_schema)
     async def get_item(item_id: id_type, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
         obj = (await db.execute(_read_scope(select(model).where(model.id == item_id), user))).scalar_one_or_none()
         if obj is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found.")
-        return obj
+        return _mark(obj, user)
 
     if create_schema is not None:
 
@@ -107,7 +117,7 @@ def org_scoped_crud_router(
                 await db.rollback()
                 raise HTTPException(status.HTTP_409_CONFLICT, "That ID is already in use.")
             await db.refresh(obj)
-            return obj
+            return _mark(obj, user)
 
     if update_schema is not None and allow_update:
 
@@ -129,7 +139,7 @@ def org_scoped_crud_router(
                 setattr(obj, field, value)
             await db.commit()
             await db.refresh(obj)
-            return obj
+            return _mark(obj, user)
 
     if allow_delete:
 

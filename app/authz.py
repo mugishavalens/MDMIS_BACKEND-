@@ -41,8 +41,16 @@ def check_role(user: User, roles: tuple[str, ...], action: str = "do this") -> N
 
 async def get_owned(db: AsyncSession, model: Any, obj_id: Any, user: User, label: str = "Record") -> Any:
     """The referenced row, if the caller's organisation owns it; 404
-    otherwise (same answer as "doesn't exist", so IDs can't be probed)."""
+    otherwise (same answer as "doesn't exist", so IDs can't be probed).
+    A shared row (a demo site every organisation can see) gets a 403 that
+    says so instead: hiding it is pointless, and "not found" for a site on
+    the user's own screen is baffling."""
     obj = await db.get(model, obj_id) if obj_id is not None else None
     if obj is None or (user.role != "system_admin" and obj.organisation_id != user.organisation_id):
+        if obj is not None and getattr(obj, "is_shared", False):
+            raise HTTPException(status.HTTP_403_FORBIDDEN,
+                                f"{getattr(obj, 'name', label)} is a shared demo {label.lower()}: everyone can view "
+                                f"it, but only its owner can change it or add to it. Add your own {label.lower()} "
+                                "to record work there.")
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"{label} not found.")
     return obj

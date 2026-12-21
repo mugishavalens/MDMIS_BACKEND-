@@ -34,6 +34,9 @@ class SiteOut(BaseModel):
     depthMeters: int = Field(validation_alias="depth_meters")
     dataSource: str = Field(default="", validation_alias="data_source")
     isShared: bool = Field(default=False, validation_alias="is_shared")
+    # The caller's organisation owns it (or they are system_admin): they may
+    # edit it and attach scans, batches, incidents and drone surveys to it.
+    isOwn: bool = Field(default=False, validation_alias="is_own")
 
 
 class SiteCreate(BaseModel):
